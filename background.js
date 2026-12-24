@@ -4,7 +4,7 @@
 
 import { captureFullPage, blobToBase64, makeFilename } from "./capture.js";
 
-const busyTabs = new Set();
+const busyTabs = new Map(); // 撮影中のタブの id → 途中でやめるための AbortController
 
 chrome.action.onClicked.addListener(async (tab) => {
   if (tab.id == null) return;
@@ -19,11 +19,13 @@ chrome.action.onClicked.addListener(async (tab) => {
 });
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (msg?.type !== "fps:capture" || sender.tab?.id == null) return false;
+  if (sender.tab?.id == null) return false;
+  if (msg?.type === "fps:cancel") busyTabs.get(sender.tab.id)?.abort();
+  if (msg?.type !== "fps:capture") return false;
   handleCapture(sender.tab, msg)
     .then(sendResponse)
     .catch((err) => {
-      console.error(err);
+      if (err?.name !== "AbortError") console.error(err); // 途中でやめたときは記録しない
       sendResponse({ ok: false, error: String(err?.message || err) });
     });
   return true; // 返事を後で送る
@@ -32,7 +34,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 async function handleCapture(tab, { copy, save }) {
   const tabId = tab.id;
   if (busyTabs.has(tabId)) return { ok: false, error: "撮影中です" };
-  busyTabs.add(tabId);
+  const controller = new AbortController();
+  const { signal } = controller;
+  busyTabs.set(tabId, controller);
   const toTab = (message) => chrome.tabs.sendMessage(tabId, message).catch(() => {});
 
   try {
@@ -45,9 +49,11 @@ async function handleCapture(tab, { copy, save }) {
       // トップバーが写り込まないよう、隠し終わるのを待ってから撮る
       beforeShots: () => toTab({ type: "fps:hide" }),
       afterShots: () => toTab({ type: "fps:show" }),
+      signal,
     });
 
     const base64 = await blobToBase64(blob);
+    signal.throwIfAborted();
     if (save) {
       await chrome.downloads.download({
         url: "data:image/png;base64," + base64,

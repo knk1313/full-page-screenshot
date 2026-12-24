@@ -250,6 +250,7 @@
   const status = root.querySelector(".status");
 
   let closeTimer = null;
+  let closed = false;
   let pendingBlob = null; // コピーに失敗したとき、もう一度試すために持っておく
 
   function setState(state, text = "") {
@@ -257,7 +258,10 @@
     status.textContent = text;
   }
 
+  // 撮影中なら、途中でやめる
   function close() {
+    if (bar.dataset.state === "busy") chrome.runtime.sendMessage({ type: "fps:cancel" }).catch(() => {});
+    closed = true;
     clearTimeout(closeTimer);
     chrome.runtime.onMessage.removeListener(onMessage);
     host.remove();
@@ -273,11 +277,13 @@
     if (bar.dataset.state === "busy") return;
     clearTimeout(closeTimer);
     setState("busy", "準備中…");
+    bar.focus(); // 押したボタンは隠れるので、Esc を受け取れるよう、フォーカスをバーに移す
 
     const res = await chrome.runtime.sendMessage({ type: "fps:capture", copy, save }).catch((err) => ({
       ok: false,
       error: String(err?.message || err),
     }));
+    if (closed) return;
     if (!res?.ok) {
       setState("error", errorText(res?.error));
       return;
@@ -338,6 +344,7 @@
       return true;
     } else if (msg?.type === "fps:show") {
       host.style.setProperty("display", "flex", "important");
+      bar.focus();
     }
     return false;
   }
@@ -353,7 +360,7 @@
   root.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       e.stopPropagation();
-      if (bar.dataset.state !== "busy") close();
+      close();
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -376,9 +383,5 @@
   document.documentElement.appendChild(host);
   bar.focus();
 
-  window.__fullPageScreenshotBar = {
-    toggle() {
-      if (bar.dataset.state !== "busy") close();
-    },
-  };
+  window.__fullPageScreenshotBar = { toggle: close };
 })();

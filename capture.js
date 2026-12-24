@@ -9,12 +9,13 @@ const MAX_CANVAS_AREA = 250_000_000; // キャンバスの面積の上限（px�
 // hooks.onProgress(text)：進み具合を知らせる
 // hooks.beforeShots()：撮る直前に呼ぶ（ページに出している案内を隠す）。終わるまで待つ
 // hooks.afterShots()：撮り終わったら呼ぶ（失敗したときも呼ぶ）
+// hooks.signal：途中でやめるときの AbortSignal
 export async function captureFullPage(tabId, hooks = {}) {
-  const { onProgress = () => {}, beforeShots = async () => {}, afterShots = async () => {} } = hooks;
+  const { onProgress = () => {}, beforeShots = async () => {}, afterShots = async () => {}, signal } = hooks;
   const target = { tabId };
   await chrome.debugger.attach(target, "1.3");
   const send = (method, params = {}) =>
-    chrome.debugger.sendCommand(target, method, params);
+    untilAborted(chrome.debugger.sendCommand(target, method, params), signal);
 
   try {
     onProgress("画像を読み込み中…");
@@ -51,7 +52,7 @@ export async function captureFullPage(tabId, hooks = {}) {
     const ctx = canvas.getContext("2d");
 
     const total = Math.ceil(height / CHUNK_CSS_HEIGHT);
-    await beforeShots();
+    await untilAborted(beforeShots(), signal);
     try {
       for (let i = 0; i < total; i++) {
         const y = i * CHUNK_CSS_HEIGHT;
@@ -75,6 +76,11 @@ export async function captureFullPage(tabId, hooks = {}) {
     onProgress("画像を作成中…");
     return await canvas.convertToBlob({ type: "image/png" });
   } finally {
+    // スクロールを止めて、元の位置に戻す。ページが応答しないときは、待たずにデバッガーを外す
+    const restored = chrome.debugger.sendCommand(target, "Runtime.evaluate", {
+      expression: "window.__fullPageScreenshotRestore?.()",
+    });
+    await Promise.race([restored.catch(() => {}), new Promise((resolve) => setTimeout(resolve, 1000))]);
     try {
       await chrome.debugger.detach(target);
     } catch (_) {
@@ -83,11 +89,29 @@ export async function captureFullPage(tabId, hooks = {}) {
   }
 }
 
+// promise を待つ。途中でやめたら、終わるのを待たずに失敗にする
+function untilAborted(promise, signal) {
+  if (!signal) return promise;
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) reject(signal.reason);
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    promise.then(resolve, reject);
+  });
+}
+
 // ページの中で実行する関数（文字列にして送る）
 function preScroll() {
   return new Promise((resolve) => {
     const start = Date.now();
+    const position = { left: window.scrollX, top: window.scrollY, behavior: "instant" };
+    let stopped = false;
+    window.__fullPageScreenshotRestore = () => {
+      stopped = true;
+      window.scrollTo(position);
+      delete window.__fullPageScreenshotRestore;
+    };
     const step = () => {
+      if (stopped) return;
       const bottom =
         window.scrollY + window.innerHeight >=
         document.documentElement.scrollHeight - 2;
