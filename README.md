@@ -44,7 +44,8 @@ Chromeウェブストアには出していないため、このリポジトリ�
 | `capture.js` | 撮影とつなぎ合わせ |
 | `topbar.js` | ページに出すトップバーとコピー（見た目はデジタル庁デザインシステムに合わせています） |
 | `icons/` | アイコン |
-| `scripts/check.sh` | `manifest.json`の形式とJSの構文の検査（CIでも実行します） |
+| `scripts/check.sh` | `manifest.json`の形式とJSの構文の検査、`tests/`のテストの実行（CIでも実行します） |
+| `tests/` | テスト（Nodeの`node:test`） |
 
 ## 注意
 
