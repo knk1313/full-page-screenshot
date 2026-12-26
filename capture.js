@@ -99,7 +99,8 @@ function untilAborted(promise, signal) {
   });
 }
 
-// ページの中で実行する関数（文字列にして送る）
+// ページの中で実行する関数（文字列にして送る）。ページが scroll-behavior: smooth を指定していると、
+// 動かしている途中で次に進んでしまうので、スクロールには必ず behavior: "instant" を付ける
 function preScroll() {
   return new Promise((resolve) => {
     const start = Date.now();
@@ -116,11 +117,11 @@ function preScroll() {
         window.scrollY + window.innerHeight >=
         document.documentElement.scrollHeight - 2;
       if (bottom || Date.now() - start > 10000) {
-        window.scrollTo(0, 0);
+        window.scrollTo({ left: 0, top: 0, behavior: "instant" });
         setTimeout(resolve, 300);
         return;
       }
-      window.scrollBy(0, window.innerHeight);
+      window.scrollBy({ top: window.innerHeight, behavior: "instant" });
       setTimeout(step, 150);
     };
     step();

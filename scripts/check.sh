@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# manifest.json の形式と、JS の構文を確かめる（CI と同じ検査）
+# manifest.json の形式と、JS の構文を確かめ、tests/ のテストを実行する（CI と同じ検査）
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -21,3 +21,5 @@ node --input-type=module --check < background.js
 node --input-type=module --check < capture.js
 node --check topbar.js
 echo "JS の構文: OK"
+
+node --test tests/*.test.mjs
