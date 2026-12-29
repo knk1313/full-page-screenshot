@@ -2,7 +2,7 @@
 // Chrome DevTools Protocol（chrome.debugger）でビューポートの外まで描画させ、
 // 縦に分けて撮った画像を OffscreenCanvas でつなぎ、PNG の Blob を返す。
 
-const CHUNK_CSS_HEIGHT = 4000; // 1回に撮る高さ（CSS px）。GPU の上限を避けるために分ける
+const CHUNK_HEIGHT = 4000; // 1回に撮る高さ（DIP）。GPU の上限を避けるために分ける
 const MAX_CANVAS_SIDE = 32000; // キャンバスの1辺の上限（px）
 const MAX_CANVAS_AREA = 250_000_000; // キャンバスの面積の上限（px）
 
@@ -31,12 +31,16 @@ export async function captureFullPage(tabId, hooks = {}) {
       expression: "window.devicePixelRatio",
       returnByValue: true,
     });
-    const dpr = result.value || 1;
 
+    // clip は DIP（ページの拡大率を掛けた後の長さ）で渡すので、CSS px で返るページの大きさに拡大率を掛ける。
+    // devicePixelRatio にも拡大率が入っているので、割って画面だけの倍率に戻す
     const metrics = await send("Page.getLayoutMetrics");
+    const zoom = metrics.cssVisualViewport?.zoom || 1;
     const size = metrics.cssContentSize || metrics.contentSize;
-    const width = Math.ceil(size.width);
-    const height = Math.ceil(size.height);
+    // 拡大率は 1.1000000238 のような値で返るので、わずかな余りで 1px 増やさない
+    const width = Math.ceil(size.width * zoom - 0.01);
+    const height = Math.ceil(size.height * zoom - 0.01);
+    const dpr = (result.value || 1) / zoom;
 
     // キャンバスの上限に収まるよう、必要なら縮小する
     const scale = Math.min(
@@ -51,12 +55,12 @@ export async function captureFullPage(tabId, hooks = {}) {
     );
     const ctx = canvas.getContext("2d");
 
-    const total = Math.ceil(height / CHUNK_CSS_HEIGHT);
+    const total = Math.ceil(height / CHUNK_HEIGHT);
     await untilAborted(beforeShots(), signal);
     try {
       for (let i = 0; i < total; i++) {
-        const y = i * CHUNK_CSS_HEIGHT;
-        const h = Math.min(CHUNK_CSS_HEIGHT, height - y);
+        const y = i * CHUNK_HEIGHT;
+        const h = Math.min(CHUNK_HEIGHT, height - y);
         onProgress(`撮影中… ${Math.round((i / total) * 100)}%`);
 
         const shot = await send("Page.captureScreenshot", {
